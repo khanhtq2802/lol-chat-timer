@@ -1,6 +1,6 @@
 {
 	"name": "lol-chat-timer",
-	"version": "26.21.1",
+	"version": "26.23.0",
 	"private": true,
 	"type": "module",
 	"scripts": {
