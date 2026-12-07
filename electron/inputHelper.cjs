@@ -43,6 +43,11 @@ public static class LolInput {
 
 	public static volatile int HotkeyVk = 0;
 	public static volatile int HotkeyMods = 0;
+	// Ctrl+1..5: first summoner spell of the enemy row 1..5, Ctrl+Q W E R T: the second one
+	public static volatile bool SpellKeysOn = true;
+	static readonly int[] SpellKeys1 = { 0x31, 0x32, 0x33, 0x34, 0x35 };
+	static readonly int[] SpellKeys2 = { 0x51, 0x57, 0x45, 0x52, 0x54 };
+	static readonly bool[] spellKeyDown = new bool[256];
 	// the macro key types normally while the chat is open
 	static bool chatOpen = false;
 	static bool hotkeyDown = false;
@@ -82,6 +87,15 @@ public static class LolInput {
 			&& Pressed(VK_MENU) == ((HotkeyMods & MOD_ALT) != 0);
 	}
 
+	// "row slot" for a spell key, null otherwise
+	static string SpellKey(int vk) {
+		int row = Array.IndexOf(SpellKeys1, vk);
+		if (row >= 0) return row + " 0";
+		row = Array.IndexOf(SpellKeys2, vk);
+		if (row >= 0) return row + " 1";
+		return null;
+	}
+
 	static void Emit(string line) {
 		lock (output) { Console.Out.WriteLine(line); Console.Out.Flush(); }
 	}
@@ -104,6 +118,15 @@ public static class LolInput {
 					if (down && !hotkeyDown) Emit("hotkey");
 					hotkeyDown = down;
 					return (IntPtr)1;
+				} else if (key.vkCode < 256 && (spellKeyDown[key.vkCode] || (SpellKeysOn && !chatOpen
+						&& Pressed(VK_CONTROL) && !Pressed(VK_SHIFT) && !Pressed(VK_MENU)))) {
+					var spell = SpellKey((int)key.vkCode);
+					if (spell != null) {
+						// swallow the key so the game doesn't see it, fire once per press
+						if (down && !spellKeyDown[key.vkCode]) Emit("spell " + spell);
+						spellKeyDown[key.vkCode] = down;
+						return (IntPtr)1;
+					}
 				}
 			}
 		}
@@ -144,7 +167,8 @@ public static class LolInput {
 }
 `;
 
-// commands on stdin: "hotkey <vk> <mods>" and "type <base64 utf-8 text>", "hotkey" on stdout when pressed
+// commands on stdin: "hotkey <vk> <mods>", "spellkeys <0|1>" and "type <base64 utf-8 text>",
+// "hotkey" and "spell <row> <slot>" on stdout when pressed
 const SCRIPT = `
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -160,6 +184,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
 			[LolInput]::HotkeyVk = [int]$vk
 			[LolInput]::HotkeyMods = [int]$mods
 		}
+		'spellkeys' { [LolInput]::SpellKeysOn = $argument -eq '1' }
 		'type' { [LolInput]::TypeChat([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($argument))) }
 	}
 }
@@ -168,13 +193,16 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
 const MAX_RESTARTS = 5;
 
 /**
- * Starts the helper. `onHotkey` is called when the macro key is pressed in the game.
+ * Starts the helper. `onHotkey` is called when the macro key is pressed in the game, `onSpellKey`
+ * when a spell key is (row 0-4, slot 0 or 1 for the first or second summoner spell).
  * @param {() => void} onHotkey
+ * @param {(row: number, slot: number) => void} onSpellKey
  */
-function startInputHelper(onHotkey) {
+function startInputHelper(onHotkey, onSpellKey) {
 	/** @type {import('node:child_process').ChildProcess | null} */
 	let child = null;
 	let hotkey = '0 0';
+	let spellKeys = '1';
 	let restarts = 0;
 	let stopped = false;
 
@@ -194,7 +222,9 @@ function startInputHelper(onHotkey) {
 		child.stdout.setEncoding('utf8');
 		child.stdout.on('data', (chunk) => {
 			for (const line of chunk.split(/\r?\n/)) {
-				if (line.trim() === 'hotkey') onHotkey();
+				const [command, row, slot] = line.trim().split(' ');
+				if (command === 'hotkey') onHotkey();
+				else if (command === 'spell') onSpellKey(Number(row), Number(slot));
 			}
 		});
 		child.stderr.setEncoding('utf8');
@@ -207,6 +237,7 @@ function startInputHelper(onHotkey) {
 			setTimeout(start, 1000);
 		});
 		child.stdin.write(`hotkey ${hotkey}\n`);
+		child.stdin.write(`spellkeys ${spellKeys}\n`);
 	}
 
 	start();
@@ -216,6 +247,11 @@ function startInputHelper(onHotkey) {
 		setHotkey(vk, mods) {
 			hotkey = `${vk | 0} ${mods | 0}`;
 			child?.stdin.write(`hotkey ${hotkey}\n`);
+		},
+		/** @param {boolean} on */
+		setSpellKeys(on) {
+			spellKeys = on ? '1' : '0';
+			child?.stdin.write(`spellkeys ${spellKeys}\n`);
 		},
 		/** @param {string} text */
 		typeChat(text) {

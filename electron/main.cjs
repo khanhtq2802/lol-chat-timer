@@ -365,11 +365,15 @@ if (!app.requestSingleInstanceLock()) {
 			updateTrayMenu();
 		});
 		// chat macro: the overlay builds the message from its timers
-		inputHelper = startInputHelper(() => win?.webContents.send('macro:trigger'));
+		inputHelper = startInputHelper(
+			() => win?.webContents.send('macro:trigger'),
+			(row, slot) => win?.webContents.send('spell-key', row, slot)
+		);
 		ipcMain.on('macro:send', (_event, text) => {
 			if (typeof text === 'string' && text) inputHelper?.typeChat(text);
 		});
 		ipcMain.on('overlay:set-macro-key', (_event, vk, mods) => inputHelper?.setHotkey(vk, mods));
+		ipcMain.on('overlay:set-spell-keys', (_event, on) => inputHelper?.setSpellKeys(!!on));
 		app.on('before-quit', () => inputHelper?.stop());
 
 		// the window is as large as the overlay content, so it never covers the game around it

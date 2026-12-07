@@ -17,6 +17,9 @@ declare global {
 			onGameConstants(callback: (data: GameConstants) => void): () => void;
 			// the chat macro key was pressed in the game
 			onMacroTrigger(callback: () => void): () => void;
+			// Ctrl+1..5 / Ctrl+Q W E R T pressed in the game: enemy row 0-4, summoner spell slot 0 or 1
+			onSpellKey(callback: (row: number, slot: number) => void): () => void;
+			setSpellKeys(on: boolean): void;
 			// types the text in the team chat
 			sendChat(text: string): void;
 			// Windows virtual-key code (0 disables the macro), mods: 1 ctrl, 2 shift, 4 alt

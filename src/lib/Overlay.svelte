@@ -25,6 +25,12 @@
 	// off: the boots and rune buttons only show what the app detected, a stray click next to the
 	// spells can't change the cooldowns
 	const manualModifiersAtom = persistentAtom<boolean>('manualModifiersAtom', false, encoder);
+	// Ctrl+1..5 starts/resets the first summoner spell of the row, Ctrl+Q W E R T the second one
+	const spellKeysAtom = persistentAtom<boolean>('spellKeysAtom', true, encoder);
+	const SPELL_KEYS = [
+		['1', '2', '3', '4', '5'],
+		['Q', 'W', 'E', 'R', 'T']
+	];
 
 	let enemies: readonly EnemyChampion[] = [];
 	let rosterKey = '';
@@ -205,6 +211,14 @@ ${source}`;
 	const stopMacroKey = macroKeyAtom.subscribe(({ vk, mods }) =>
 		window.overlay?.setMacroKey(vk, mods)
 	);
+
+	// spell key pressed in the game: same as a left click on the summoner spell
+	const stopSpellKey = window.overlay?.onSpellKey((row, slot) => {
+		const target = rows[row];
+		const spell = target?.spells.filter(({ spell }) => spell.kind === 'summoner')[slot];
+		if (spell) toggleTimer(target.enemy, spell.spell, spell.cooldown);
+	});
+	const stopSpellKeys = spellKeysAtom.subscribe((on) => window.overlay?.setSpellKeys(on));
 	let capturingMacroKey = false;
 
 	function onKeyDown(e: KeyboardEvent) {
@@ -229,7 +243,32 @@ ${source}`;
 		clearInterval(interval);
 		stopMacro?.();
 		stopMacroKey();
+		stopSpellKey?.();
+		stopSpellKeys();
 	});
+
+	// starts the timer, or removes it when it runs
+	function toggleTimer(enemy: EnemyChampion, spell: OverlaySpell, seconds: number) {
+		const key = `${enemy.id}:${spell.key}`;
+		if (timers[key]) {
+			delete timers[key];
+		} else {
+			const offset = cooldownOffsetAtom.get();
+			// very short cooldowns (e.g. Kog'Maw R) would end before they start
+			const cooldown = (seconds > offset ? seconds - offset : seconds) * 1000;
+			timers[key] = { cooldown, endAt: Date.now() + cooldown };
+		}
+		timers = timers;
+	}
+
+	// "Ctrl+2 in game" in the tooltip of the summoner spells
+	function spellKeyHint(on: boolean, row: number, spell: OverlaySpell, spells: Row['spells']) {
+		if (!on || spell.kind !== 'summoner' || row >= 5) return '';
+		const slot = spells
+			.filter((s) => s.spell.kind === 'summoner')
+			.findIndex((s) => s.spell.key === spell.key);
+		return slot >= 0 && slot < 2 ? `\nCtrl+${SPELL_KEYS[slot][row]} in game` : '';
+	}
 
 	function onSpellMouseDown(
 		e: MouseEvent,
@@ -241,11 +280,7 @@ ${source}`;
 		const timer = timers[key];
 
 		if (!timer) {
-			if (e.button !== 0) return;
-			const offset = cooldownOffsetAtom.get();
-			// very short cooldowns (e.g. Kog'Maw R) would end before they start
-			const cooldown = (seconds > offset ? seconds - offset : seconds) * 1000;
-			timers[key] = { cooldown, endAt: Date.now() + cooldown };
+			if (e.button === 0) toggleTimer(enemy, spell, seconds);
 			return;
 		}
 
@@ -369,6 +404,18 @@ ${source}`;
 				</button>
 				<label
 					class="label cursor-pointer justify-start gap-2 py-1"
+					title="In game, Ctrl+1..5 starts or resets the first summoner spell of the top, jungle, mid, ad and support row, Ctrl+Q W E R T the second one. Turn off to keep these keys for the game (Ctrl+Q W E R levels up abilities)."
+				>
+					<input
+						type="checkbox"
+						class="checkbox checkbox-xs"
+						checked={$spellKeysAtom}
+						on:change={(e) => spellKeysAtom.set(e.currentTarget.checked)}
+					/>
+					<span class="label-text" style="font-size: 0.6rem">Spell Keys: Ctrl+1-5 / Ctrl+Q-T</span>
+				</label>
+				<label
+					class="label cursor-pointer justify-start gap-2 py-1"
 					title="Off: the boots and runes are detected by the app only. On: click them to switch them by hand."
 				>
 					<input
@@ -398,7 +445,7 @@ ${source}`;
 				Waiting for a match...
 			</div>
 		{:else}
-			{#each rows as { enemy, boots, bootsTitle, runes, spells } (enemy.id)}
+			{#each rows as { enemy, boots, bootsTitle, runes, spells }, rowIndex (enemy.id)}
 				<div class="flex gap-1">
 					<img class="icon-cell rounded" alt={enemy.name} title={enemy.name} src={enemy.icon} />
 					<div class="modifiers" class:locked={!$manualModifiersAtom}>
@@ -429,7 +476,12 @@ ${source}`;
 						<div
 							class="skill icon-cell"
 							class:active={!!timer}
-							title={`${spell.title} (${formatCooldown(cooldown)}s${hasteTitle})`}
+							title={`${spell.title} (${formatCooldown(cooldown)}s${hasteTitle})${spellKeyHint(
+								$spellKeysAtom,
+								rowIndex,
+								spell,
+								spells
+							)}`}
 							style={timer
 								? `--time-left:${Math.round(((timer.endAt - now) / timer.cooldown) * 10000) / 100}%`
 								: ''}

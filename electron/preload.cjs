@@ -16,6 +16,14 @@ contextBridge.exposeInMainWorld('overlay', {
 		ipcRenderer.on('macro:trigger', listener);
 		return () => ipcRenderer.removeListener('macro:trigger', listener);
 	},
+	onSpellKey(callback) {
+		const listener = (_event, row, slot) => callback(row, slot);
+		ipcRenderer.on('spell-key', listener);
+		return () => ipcRenderer.removeListener('spell-key', listener);
+	},
+	setSpellKeys(on) {
+		ipcRenderer.send('overlay:set-spell-keys', on);
+	},
 	sendChat(text) {
 		ipcRenderer.send('macro:send', text);
 	},

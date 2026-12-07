@@ -27,6 +27,7 @@ To uninstall, untick "Start with Windows" in the tray menu, quit, and delete the
 3. When an enemy uses a spell, left click its icon on the overlay to start the timer.
 4. Next to each enemy portrait, the small icons show the boots and haste runes the app counts in (gold border: detected or guessed). Hover one for the details. They are read-only, to change them by hand turn on "Toggle Boots & Runes By Click" in the settings. "Self Test: Show My Champion" adds your own champion as one more row, to compare the timers with your real cooldowns.
 5. On a running timer: left click to remove/reset, right click to reduce 5 seconds, middle click to increase 5 seconds.
+   - Without the mouse: in game, `Ctrl+1` to `Ctrl+5` start (or reset) the first summoner spell of the top, jungle, mid, ad and support row, and `Ctrl+Q`, `Ctrl+W`, `Ctrl+E`, `Ctrl+R`, `Ctrl+T` their second summoner spell. The keys only work while the chat is closed. They replace the game's own `Ctrl+Q/W/E/R` (level up an ability) and `Ctrl+1-5` (emotes): untick "Spell Keys" in the settings to give them back to the game.
 6. Press the chat macro key (default `T`) in game to send the running timers to your team, one chat line per enemy lane, with the game clock time each summoner spell and R is back up, and the seconds left for Q, W and E:
    ```
    top F 05:00 | R 03:10
