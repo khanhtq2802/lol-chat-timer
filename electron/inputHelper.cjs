@@ -43,10 +43,10 @@ public static class LolInput {
 
 	public static volatile int HotkeyVk = 0;
 	public static volatile int HotkeyMods = 0;
-	// Ctrl+1..5: first summoner spell of the enemy row 1..5, Ctrl+Q W E R T: the second one
-	public static volatile bool SpellKeysOn = true;
-	static readonly int[] SpellKeys1 = { 0x31, 0x32, 0x33, 0x34, 0x35 };
-	static readonly int[] SpellKeys2 = { 0x51, 0x57, 0x45, 0x52, 0x54 };
+	// spell keys, index row * 2 + slot: the first and second summoner spell of the enemy rows 1..5,
+	// virtual-key code 0 when the key is off
+	public static volatile int[] SpellVk = new int[10];
+	public static volatile int[] SpellMods = new int[10];
 	static readonly bool[] spellKeyDown = new bool[256];
 	// the macro key types normally while the chat is open
 	static bool chatOpen = false;
@@ -81,19 +81,24 @@ public static class LolInput {
 
 	static bool Pressed(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
 
-	static bool ModifiersMatch() {
-		return Pressed(VK_CONTROL) == ((HotkeyMods & MOD_CTRL) != 0)
-			&& Pressed(VK_SHIFT) == ((HotkeyMods & MOD_SHIFT) != 0)
-			&& Pressed(VK_MENU) == ((HotkeyMods & MOD_ALT) != 0);
+	static bool ModifiersMatch(int mods) {
+		return Pressed(VK_CONTROL) == ((mods & MOD_CTRL) != 0)
+			&& Pressed(VK_SHIFT) == ((mods & MOD_SHIFT) != 0)
+			&& Pressed(VK_MENU) == ((mods & MOD_ALT) != 0);
 	}
 
-	// "row slot" for a spell key, null otherwise
-	static string SpellKey(int vk) {
-		int row = Array.IndexOf(SpellKeys1, vk);
-		if (row >= 0) return row + " 0";
-		row = Array.IndexOf(SpellKeys2, vk);
-		if (row >= 0) return row + " 1";
-		return null;
+	// index of the spell key pressed with the modifiers held now, -1 for none
+	static int SpellKey(int vk) {
+		int[] vks = SpellVk, mods = SpellMods;
+		for (int i = 0; i < vks.Length; i++) {
+			if (vks[i] == vk && ModifiersMatch(mods[i])) return i;
+		}
+		return -1;
+	}
+
+	public static void SetSpellKeys(int[] vks, int[] mods) {
+		SpellMods = mods;
+		SpellVk = vks;
 	}
 
 	static void Emit(string line) {
@@ -113,18 +118,21 @@ public static class LolInput {
 					chatOpen = !chatOpen;
 				} else if (down && key.vkCode == VK_ESCAPE) {
 					chatOpen = false;
-				} else if (HotkeyVk != 0 && key.vkCode == HotkeyVk && !chatOpen && (hotkeyDown || ModifiersMatch())) {
+				} else if (HotkeyVk != 0 && key.vkCode == HotkeyVk && !chatOpen && (hotkeyDown || ModifiersMatch(HotkeyMods))) {
 					// swallow the key so the game doesn't see it, fire once per press
 					if (down && !hotkeyDown) Emit("hotkey");
 					hotkeyDown = down;
 					return (IntPtr)1;
-				} else if (key.vkCode < 256 && (spellKeyDown[key.vkCode] || (SpellKeysOn && !chatOpen
-						&& Pressed(VK_CONTROL) && !Pressed(VK_SHIFT) && !Pressed(VK_MENU)))) {
-					var spell = SpellKey((int)key.vkCode);
-					if (spell != null) {
+				} else if (key.vkCode < 256 && spellKeyDown[key.vkCode]) {
+					// the rest of a spell key press (auto-repeat, release), the game doesn't see it either
+					if (!down) spellKeyDown[key.vkCode] = false;
+					return (IntPtr)1;
+				} else if (down && key.vkCode < 256 && key.vkCode != 0 && !chatOpen) {
+					int spell = SpellKey((int)key.vkCode);
+					if (spell >= 0) {
 						// swallow the key so the game doesn't see it, fire once per press
-						if (down && !spellKeyDown[key.vkCode]) Emit("spell " + spell);
-						spellKeyDown[key.vkCode] = down;
+						Emit("spell " + (spell / 2) + " " + (spell % 2));
+						spellKeyDown[key.vkCode] = true;
 						return (IntPtr)1;
 					}
 				}
@@ -167,7 +175,8 @@ public static class LolInput {
 }
 `;
 
-// commands on stdin: "hotkey <vk> <mods>", "spellkeys <0|1>" and "type <base64 utf-8 text>",
+// commands on stdin: "hotkey <vk> <mods>", "spellkeys <vk> <mods> ..." (10 pairs, row by row: first
+// then second summoner spell) and "type <base64 utf-8 text>",
 // "hotkey" and "spell <row> <slot>" on stdout when pressed
 const SCRIPT = `
 $ErrorActionPreference = 'Stop'
@@ -184,7 +193,16 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
 			[LolInput]::HotkeyVk = [int]$vk
 			[LolInput]::HotkeyMods = [int]$mods
 		}
-		'spellkeys' { [LolInput]::SpellKeysOn = $argument -eq '1' }
+		'spellkeys' {
+			$numbers = [int[]]$argument.Split(' ')
+			$vks = [int[]]::new(10)
+			$mods = [int[]]::new(10)
+			for ($i = 0; $i -lt 10 -and $i * 2 + 1 -lt $numbers.Length; $i++) {
+				$vks[$i] = $numbers[$i * 2]
+				$mods[$i] = $numbers[$i * 2 + 1]
+			}
+			[LolInput]::SetSpellKeys($vks, $mods)
+		}
 		'type' { [LolInput]::TypeChat([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($argument))) }
 	}
 }
@@ -202,7 +220,7 @@ function startInputHelper(onHotkey, onSpellKey) {
 	/** @type {import('node:child_process').ChildProcess | null} */
 	let child = null;
 	let hotkey = '0 0';
-	let spellKeys = '1';
+	let spellKeys = '';
 	let restarts = 0;
 	let stopped = false;
 
@@ -237,7 +255,7 @@ function startInputHelper(onHotkey, onSpellKey) {
 			setTimeout(start, 1000);
 		});
 		child.stdin.write(`hotkey ${hotkey}\n`);
-		child.stdin.write(`spellkeys ${spellKeys}\n`);
+		if (spellKeys) child.stdin.write(`spellkeys ${spellKeys}\n`);
 	}
 
 	start();
@@ -248,9 +266,12 @@ function startInputHelper(onHotkey, onSpellKey) {
 			hotkey = `${vk | 0} ${mods | 0}`;
 			child?.stdin.write(`hotkey ${hotkey}\n`);
 		},
-		/** @param {boolean} on */
-		setSpellKeys(on) {
-			spellKeys = on ? '1' : '0';
+		/**
+		 * @param {{ vk: number, mods: number }[]} keys 10 keys, row by row: first then second summoner
+		 * spell, vk 0 for a key that is off
+		 */
+		setSpellKeys(keys) {
+			spellKeys = keys.map(({ vk, mods }) => `${vk | 0} ${mods | 0}`).join(' ');
 			child?.stdin.write(`spellkeys ${spellKeys}\n`);
 		},
 		/** @param {string} text */

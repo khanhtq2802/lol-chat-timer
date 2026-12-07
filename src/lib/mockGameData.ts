@@ -107,7 +107,7 @@ export const mockLoadingData: LoadingData = {
 	source: 'loading',
 	myTeam: 'ORDER',
 	players: [
-		{ team: 'ORDER', championId: 42, spell1Id: 4, spell2Id: 7 },
+		{ team: 'ORDER', championId: 42, spell1Id: 4, spell2Id: 7, isMe: true },
 		{ team: 'CHAOS', championId: 122, spell1Id: 4, spell2Id: 12 },
 		{ team: 'CHAOS', championId: 64, spell1Id: 11, spell2Id: 4 },
 		{ team: 'CHAOS', championId: 103, spell1Id: 4, spell2Id: 14 },

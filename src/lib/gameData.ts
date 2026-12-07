@@ -362,12 +362,16 @@ function liveEnemy(player: LivePlayer, constants: GameConstants): EnemyChampion 
 	};
 }
 
-function liveEnemies(data: GameData, constants: GameConstants, selfTest: boolean) {
-	const me = data.allPlayers.find(
+function findMe(data: GameData) {
+	return data.allPlayers.find(
 		(p) =>
 			(p.riotId && p.riotId === data.activePlayer.riotId) ||
 			(p.summonerName && p.summonerName === data.activePlayer.summonerName)
 	);
+}
+
+function liveEnemies(data: GameData, constants: GameConstants, selfTest: boolean) {
+	const me = findMe(data);
 	// spectating: no active player, show the red side
 	const myTeam = me?.team ?? 'ORDER';
 	const enemies = assignPositions(
@@ -418,9 +422,43 @@ export function getEnemies(
 	// the overlay rows and timers are keyed by id, which repeats with the same champion twice
 	// (e.g. One for All), and a repeated key breaks the overlay rendering
 	const seen = new Map<string, number>();
+	const flashSlot = myFlashSlot(data, constants);
 	return enemies.map((e) => {
 		const count = seen.get(e.id) ?? 0;
 		seen.set(e.id, count + 1);
-		return count === 0 ? e : { ...e, id: `${e.id}#${count + 1}` };
+		const enemy = placeFlash(e, flashSlot);
+		return count === 0 ? enemy : { ...enemy, id: `${enemy.id}#${count + 1}` };
 	});
+}
+
+const FLASH = 'SummonerFlash';
+
+// 0 when the player has Flash on the first summoner spell, 1 on the second or without Flash
+function myFlashSlot(data: MatchData, constants: GameConstants): 0 | 1 {
+	let spellIds: (string | undefined)[] = [];
+	if (data.source === 'loading') {
+		const me = data.players.find((p) => p.isMe);
+		const spellIdByKey = new Map(
+			Object.entries(constants.summonerSpells).map(([id, s]) => [s.key, id])
+		);
+		if (me)
+			spellIds = [me.spell1Id, me.spell2Id].map((key) => (key ? spellIdByKey.get(key) : undefined));
+	} else {
+		const me = findMe(data);
+		if (me) {
+			spellIds = [me.summonerSpells?.summonerSpellOne, me.summonerSpells?.summonerSpellTwo].map(
+				(spell) => liveSummonerSpellId(spell, constants)
+			);
+		}
+	}
+	return spellIds[0] === FLASH ? 0 : 1;
+}
+
+// the enemy Flash goes on the same side as the one of the player, the overlay reads like their HUD
+function placeFlash(enemy: EnemyChampion, flashSlot: 0 | 1): EnemyChampion {
+	const summoners = enemy.spells.filter((s) => s.kind === 'summoner');
+	const flash = summoners.findIndex((s) => s.key === FLASH);
+	if (summoners.length !== 2 || flash === -1 || flash === flashSlot) return enemy;
+	const others = enemy.spells.filter((s) => s.kind !== 'summoner');
+	return { ...enemy, spells: [summoners[1], summoners[0], ...others] };
 }

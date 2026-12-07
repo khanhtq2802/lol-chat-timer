@@ -72,7 +72,7 @@ function request(credentials, endpoint) {
 
 /**
  * Returns the teams of the match on the loading screen, or null when there is none.
- * @returns {Promise<{ source: 'loading', myTeam: 'ORDER' | 'CHAOS' | null, players: { team: 'ORDER' | 'CHAOS', championId: number, position?: string, spell1Id?: number, spell2Id?: number }[] } | null>}
+ * @returns {Promise<{ source: 'loading', myTeam: 'ORDER' | 'CHAOS' | null, players: { team: 'ORDER' | 'CHAOS', championId: number, position?: string, spell1Id?: number, spell2Id?: number, isMe: boolean }[] } | null>}
  */
 async function fetchLoadingData() {
 	const credentials = readLockfile();
@@ -100,7 +100,9 @@ async function fetchLoadingData() {
 			// TOP, JUNGLE, MIDDLE, BOTTOM, UTILITY, or NONE outside role-based queues
 			position: p.selectedPosition,
 			spell1Id: selection?.spell1Id,
-			spell2Id: selection?.spell2Id
+			spell2Id: selection?.spell2Id,
+			// the player of this app, their Flash slot sets the one of the enemies
+			isMe: !!p.puuid && p.puuid === currentPuuid
 		};
 	};
 

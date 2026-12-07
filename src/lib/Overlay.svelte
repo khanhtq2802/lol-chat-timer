@@ -16,7 +16,17 @@
 		currentGameTime
 	} from './gameData';
 	import { AUTO_RATE, type RuneGuess } from './runes';
-	import { buildChatLines, macroKeyAtom, macroKeyFromEvent, packChatMessages } from './chatMacro';
+	import {
+		buildChatLines,
+		DEFAULT_SPELL_KEYS,
+		macroKeyAtom,
+		macroKeyFromEvent,
+		OFF_KEY,
+		packChatMessages,
+		sameKey,
+		spellKeysAtom,
+		type MacroKey
+	} from './chatMacro';
 
 	const encoder = { encode: JSON.stringify, decode: JSON.parse };
 	// seconds already passed when the spell is clicked (reaction time)
@@ -25,12 +35,7 @@
 	// off: the boots and rune buttons only show what the app detected, a stray click next to the
 	// spells can't change the cooldowns
 	const manualModifiersAtom = persistentAtom<boolean>('manualModifiersAtom', false, encoder);
-	// Ctrl+1..5 starts/resets the first summoner spell of the row, Ctrl+Q W E R T the second one
-	const spellKeysAtom = persistentAtom<boolean>('spellKeysAtom', true, encoder);
-	const SPELL_KEYS = [
-		['1', '2', '3', '4', '5'],
-		['Q', 'W', 'E', 'R', 'T']
-	];
+	const LANES = ['top', 'jg', 'mid', 'ad', 'sp'];
 
 	let enemies: readonly EnemyChampion[] = [];
 	let rosterKey = '';
@@ -218,23 +223,45 @@ ${source}`;
 		const spell = target?.spells.filter(({ spell }) => spell.kind === 'summoner')[slot];
 		if (spell) toggleTimer(target.enemy, spell.spell, spell.cooldown);
 	});
-	const stopSpellKeys = spellKeysAtom.subscribe((on) => window.overlay?.setSpellKeys(on));
-	let capturingMacroKey = false;
+	const stopSpellKeys = spellKeysAtom.subscribe((keys) =>
+		window.overlay?.setSpellKeys(keys.flat().map(({ vk, mods }) => ({ vk, mods })))
+	);
+	// the key button waiting for a key press: 'macro', or `${row}:${slot}` for a spell key
+	let capturing: string | null = null;
+
+	function toggleCapture(target: string) {
+		capturing = capturing === target ? null : target;
+	}
+
+	// a key is used once: the macro key or a spell key set to it turns the other ones with it off
+	function assignKey(target: string, key: MacroKey) {
+		const spellKeys = spellKeysAtom
+			.get()
+			.map((row) => row.map((k) => (sameKey(k, key) ? OFF_KEY : k)));
+		if (target === 'macro') {
+			macroKeyAtom.set(key);
+		} else {
+			const [row, slot] = target.split(':').map(Number);
+			spellKeys[row][slot] = key;
+			if (sameKey(macroKeyAtom.get(), key)) macroKeyAtom.set(OFF_KEY);
+		}
+		spellKeysAtom.set(spellKeys);
+	}
 
 	function onKeyDown(e: KeyboardEvent) {
-		if (!capturingMacroKey) return;
+		if (!capturing) return;
 		e.preventDefault();
 		if (e.key === 'Escape') {
-			capturingMacroKey = false;
+			capturing = null;
 		} else if (e.key === 'Backspace' || e.key === 'Delete') {
-			macroKeyAtom.set({ vk: 0, mods: 0, label: 'Off' });
-			capturingMacroKey = false;
+			assignKey(capturing, OFF_KEY);
+			capturing = null;
 		} else if (e.key !== 'Enter') {
-			// Enter opens the chat, it can't be the macro key
+			// Enter opens the chat, it can't be a hotkey
 			const key = macroKeyFromEvent(e);
 			if (!key) return;
-			macroKeyAtom.set(key);
-			capturingMacroKey = false;
+			assignKey(capturing, key);
+			capturing = null;
 		}
 	}
 
@@ -262,12 +289,18 @@ ${source}`;
 	}
 
 	// "Ctrl+2 in game" in the tooltip of the summoner spells
-	function spellKeyHint(on: boolean, row: number, spell: OverlaySpell, spells: Row['spells']) {
-		if (!on || spell.kind !== 'summoner' || row >= 5) return '';
+	function spellKeyHint(
+		keys: readonly (readonly MacroKey[])[],
+		row: number,
+		spell: OverlaySpell,
+		spells: Row['spells']
+	) {
+		if (spell.kind !== 'summoner') return '';
 		const slot = spells
 			.filter((s) => s.spell.kind === 'summoner')
 			.findIndex((s) => s.spell.key === spell.key);
-		return slot >= 0 && slot < 2 ? `\nCtrl+${SPELL_KEYS[slot][row]} in game` : '';
+		const key = keys[row]?.[slot];
+		return key && key.vk ? `\n${key.label} in game` : '';
 	}
 
 	function onSpellMouseDown(
@@ -299,7 +332,7 @@ ${source}`;
 
 	function toggleSetting() {
 		isSetting = !isSetting;
-		capturingMacroKey = false;
+		capturing = null;
 		window.overlay?.setFocusable(isSetting);
 	}
 
@@ -398,22 +431,40 @@ ${source}`;
 				<button
 					class="btn btn-xs w-full normal-case"
 					title="Click, then press a key. Backspace turns the macro off, Esc cancels."
-					on:click={() => (capturingMacroKey = !capturingMacroKey)}
+					on:click={() => toggleCapture('macro')}
 				>
-					{capturingMacroKey ? 'Press a key...' : $macroKeyAtom.label}
+					{capturing === 'macro' ? 'Press a key...' : $macroKeyAtom.label}
 				</button>
-				<label
-					class="label cursor-pointer justify-start gap-2 py-1"
-					title="In game, Ctrl+1..5 starts or resets the first summoner spell of the top, jungle, mid, ad and support row, Ctrl+Q W E R T the second one. Turn off to keep these keys for the game (Ctrl+Q W E R levels up abilities)."
+				<div
+					class="label py-1"
+					title="In game, the key starts or resets the summoner spell of that lane, without the mouse. The game doesn't see the key, pick keys you don't need in game."
 				>
-					<input
-						type="checkbox"
-						class="checkbox checkbox-xs"
-						checked={$spellKeysAtom}
-						on:change={(e) => spellKeysAtom.set(e.currentTarget.checked)}
-					/>
-					<span class="label-text" style="font-size: 0.6rem">Spell Keys: Ctrl+1-5 / Ctrl+Q-T</span>
-				</label>
+					<span class="label-text" style="font-size: 0.6rem">Spell Keys</span>
+					<button
+						class="link label-text-alt"
+						style="font-size: 0.55rem"
+						title="Back to Ctrl+1..5 and Ctrl+Q W E R T"
+						on:click={() => {
+							spellKeysAtom.set(DEFAULT_SPELL_KEYS);
+							capturing = null;
+						}}>Reset</button
+					>
+				</div>
+				<div class="spell-keys">
+					{#each $spellKeysAtom as keys, row}
+						<span class="label-text" style="font-size: 0.6rem">{LANES[row]}</span>
+						{#each keys as key, slot}
+							<button
+								class="btn btn-xs normal-case"
+								class:btn-active={capturing === `${row}:${slot}`}
+								title="Click, then press a key. Backspace turns it off, Esc cancels."
+								on:click={() => toggleCapture(`${row}:${slot}`)}
+							>
+								{capturing === `${row}:${slot}` ? 'Press...' : key.label}
+							</button>
+						{/each}
+					{/each}
+				</div>
 				<label
 					class="label cursor-pointer justify-start gap-2 py-1"
 					title="Off: the boots and runes are detected by the app only. On: click them to switch them by hand."
@@ -448,56 +499,64 @@ ${source}`;
 			{#each rows as { enemy, boots, bootsTitle, runes, spells }, rowIndex (enemy.id)}
 				<div class="flex gap-1">
 					<img class="icon-cell rounded" alt={enemy.name} title={enemy.name} src={enemy.icon} />
-					<div class="modifiers" class:locked={!$manualModifiersAtom}>
-						<button
-							class="modifier"
-							class:on={boots}
-							class:auto={!!enemy.boots}
-							title={bootsTitle + ($manualModifiersAtom && !enemy.boots ? CLICK_HINT : '')}
-							on:click={() => toggleBoots(enemy)}
-						>
-							<img src="/icons/ionian-boots.png" alt="Ionian Boots of Lucidity" />
-						</button>
-						{#each runes as { rune, on, guessed, title } (rune.id)}
+					<!-- shown only to switch them by hand, the spell tooltips tell the haste counted in -->
+					{#if $manualModifiersAtom}
+						<div class="modifiers">
 							<button
 								class="modifier"
-								class:on
-								class:guessed
-								title={title + ($manualModifiersAtom ? CLICK_HINT : '')}
-								on:click={() => toggleRune(enemy, rune.id, on)}
+								class:on={boots}
+								class:auto={!!enemy.boots}
+								title={bootsTitle + ($manualModifiersAtom && !enemy.boots ? CLICK_HINT : '')}
+								on:click={() => toggleBoots(enemy)}
 							>
-								<img src={rune.icon} alt={rune.name} />
+								<img src="/icons/ionian-boots.png" alt="Ionian Boots of Lucidity" />
 							</button>
+							{#each runes as { rune, on, guessed, title } (rune.id)}
+								<button
+									class="modifier"
+									class:on
+									class:guessed
+									title={title + ($manualModifiersAtom ? CLICK_HINT : '')}
+									on:click={() => toggleRune(enemy, rune.id, on)}
+								>
+									<img src={rune.icon} alt={rune.name} />
+								</button>
+							{/each}
+						</div>
+					{/if}
+					<div class="spells">
+						{#each spells as { spell, cooldown, hasteTitle } (spell.key)}
+							{@const timer = timers[`${enemy.id}:${spell.key}`]}
+							<!-- svelte-ignore a11y-no-static-element-interactions -->
+							<div
+								class="skill"
+								class:summoner={spell.kind === 'summoner'}
+								class:active={!!timer}
+								title={`${spell.title} (${formatCooldown(cooldown)}s${hasteTitle})${spellKeyHint(
+									$spellKeysAtom,
+									rowIndex,
+									spell,
+									spells
+								)}`}
+								style={timer
+									? `--time-left:${
+											Math.round(((timer.endAt - now) / timer.cooldown) * 10000) / 100
+									  }%`
+									: ''}
+								on:mousedown={(e) => onSpellMouseDown(e, enemy, spell, cooldown)}
+							>
+								<img class="absolute w-full h-full" alt={spell.title} src={spell.icon} />
+								{#if spell.kind !== 'summoner'}
+									<div class="skill-key">{spell.key}</div>
+								{/if}
+								{#if timer}
+									<div class="absolute flex w-full h-full z-20">
+										<div class="countdown-text m-auto">{formatCountdown(timer.endAt - now)}</div>
+									</div>
+								{/if}
+							</div>
 						{/each}
 					</div>
-					{#each spells as { spell, cooldown, hasteTitle } (spell.key)}
-						{@const timer = timers[`${enemy.id}:${spell.key}`]}
-						<!-- svelte-ignore a11y-no-static-element-interactions -->
-						<div
-							class="skill icon-cell"
-							class:active={!!timer}
-							title={`${spell.title} (${formatCooldown(cooldown)}s${hasteTitle})${spellKeyHint(
-								$spellKeysAtom,
-								rowIndex,
-								spell,
-								spells
-							)}`}
-							style={timer
-								? `--time-left:${Math.round(((timer.endAt - now) / timer.cooldown) * 10000) / 100}%`
-								: ''}
-							on:mousedown={(e) => onSpellMouseDown(e, enemy, spell, cooldown)}
-						>
-							<img class="absolute w-full h-full" alt={spell.title} src={spell.icon} />
-							{#if spell.kind !== 'summoner'}
-								<div class="skill-key">{spell.key}</div>
-							{/if}
-							{#if timer}
-								<div class="absolute flex w-full h-full z-20">
-									<div class="countdown-text m-auto">{formatCountdown(timer.endAt - now)}</div>
-								</div>
-							{/if}
-						</div>
-					{/each}
 				</div>
 			{/each}
 		{/if}
@@ -525,18 +584,42 @@ ${source}`;
 		overflow: hidden;
 	}
 
+	// height of an enemy row: the portrait and Q W E R, or the two summoner spells stacked
+	$row: 40px;
+
 	.icon-cell {
-		width: 32px;
-		height: 32px;
+		width: $row;
+		height: $row;
+		flex: none;
+	}
+
+	// the two summoner spells stacked in one column, then Q W E R at full height, side by side
+	.spells {
+		display: grid;
+		grid-template-rows: repeat(2, $row * 0.5);
+		grid-auto-flow: column;
+		grid-auto-columns: max-content;
 		flex: none;
 	}
 
 	.skill {
 		position: relative;
+		width: $row;
+		grid-row: span 2;
 		border: 1px solid #36393e;
 		border-radius: 5%;
 		overflow: hidden;
 		cursor: pointer;
+	}
+	.skill.summoner {
+		width: $row * 0.5;
+		grid-row: span 1;
+		border-radius: 3px;
+	}
+	// "4:50" fits over the small icon
+	.skill.summoner .countdown-text {
+		font-size: 0.5rem;
+		letter-spacing: -0.03em;
 	}
 
 	.skill.active::before {
@@ -568,17 +651,17 @@ ${source}`;
 	// boots and up to 5 runes, filled top to bottom
 	.modifiers {
 		display: grid;
-		grid-template-rows: repeat(2, 15px);
+		grid-template-rows: repeat(2, 19px);
 		grid-auto-flow: column;
-		grid-auto-columns: 15px;
+		grid-auto-columns: 19px;
 		gap: 2px;
-		width: calc(var(--modifier-columns) * 17px - 2px);
+		width: calc(var(--modifier-columns) * 21px - 2px);
 		flex: none;
 	}
 
 	.modifier {
-		width: 15px;
-		height: 15px;
+		width: 19px;
+		height: 19px;
 		padding: 0;
 		border: 1px solid transparent;
 		border-radius: 3px;
@@ -596,16 +679,22 @@ ${source}`;
 		filter: none;
 		border-color: #4ade80;
 	}
-	.modifier.auto,
-	.modifiers.locked .modifier {
-		cursor: default;
-	}
+	// detected from the items, can't be switched
 	.modifier.auto {
+		cursor: default;
 		border-color: #c8aa6e;
 	}
 	// on because most players take the rune
 	.modifier.guessed {
 		border-color: #c8aa6e;
+	}
+
+	// lane name, then the keys of the first and second summoner spell
+	.spell-keys {
+		display: grid;
+		grid-template-columns: auto 1fr 1fr;
+		align-items: center;
+		gap: 2px 4px;
 	}
 
 	.countdown-text {

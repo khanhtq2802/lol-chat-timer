@@ -21,8 +21,8 @@ contextBridge.exposeInMainWorld('overlay', {
 		ipcRenderer.on('spell-key', listener);
 		return () => ipcRenderer.removeListener('spell-key', listener);
 	},
-	setSpellKeys(on) {
-		ipcRenderer.send('overlay:set-spell-keys', on);
+	setSpellKeys(keys) {
+		ipcRenderer.send('overlay:set-spell-keys', keys);
 	},
 	sendChat(text) {
 		ipcRenderer.send('macro:send', text);

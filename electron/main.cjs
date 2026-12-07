@@ -373,7 +373,9 @@ if (!app.requestSingleInstanceLock()) {
 			if (typeof text === 'string' && text) inputHelper?.typeChat(text);
 		});
 		ipcMain.on('overlay:set-macro-key', (_event, vk, mods) => inputHelper?.setHotkey(vk, mods));
-		ipcMain.on('overlay:set-spell-keys', (_event, on) => inputHelper?.setSpellKeys(!!on));
+		ipcMain.on('overlay:set-spell-keys', (_event, keys) => {
+			if (Array.isArray(keys)) inputHelper?.setSpellKeys(keys);
+		});
 		app.on('before-quit', () => inputHelper?.stop());
 
 		// the window is as large as the overlay content, so it never covers the game around it

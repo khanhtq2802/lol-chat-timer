@@ -14,6 +14,31 @@ export const macroKeyAtom = persistentAtom<MacroKey>(
 	encoder
 );
 
+export const OFF_KEY: MacroKey = { vk: 0, mods: 0, label: 'Off' };
+
+export function sameKey(a: MacroKey, b: MacroKey) {
+	return a.vk !== 0 && a.vk === b.vk && a.mods === b.mods;
+}
+
+const ctrl = (char: string): MacroKey => ({
+	vk: char.charCodeAt(0),
+	mods: 1,
+	label: `Ctrl+${char}`
+});
+// per enemy row (top, jungle, mid, ad, support): the keys of the first and second summoner spell
+export const DEFAULT_SPELL_KEYS: MacroKey[][] = ['1Q', '2W', '3E', '4R', '5T'].map((chars) =>
+	[...chars].map(ctrl)
+);
+
+// 26.23.0 only had an on/off setting for the fixed keys
+const spellKeysWereOff =
+	typeof localStorage !== 'undefined' && localStorage.getItem('spellKeysAtom') === 'false';
+export const spellKeysAtom = persistentAtom<MacroKey[][]>(
+	'spellHotkeysAtom',
+	spellKeysWereOff ? DEFAULT_SPELL_KEYS.map((row) => row.map(() => OFF_KEY)) : DEFAULT_SPELL_KEYS,
+	encoder
+);
+
 // short names teammates know, by Data Dragon spell id
 const SHORT_NAMES: { [spellKey: string]: string } = {
 	SummonerFlash: 'F',

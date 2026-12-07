@@ -86,6 +86,8 @@ export interface LoadingData {
 		position?: string;
 		spell1Id?: number;
 		spell2Id?: number;
+		// the player of this app (missing in data from older versions)
+		isMe?: boolean;
 	}[];
 }
 
