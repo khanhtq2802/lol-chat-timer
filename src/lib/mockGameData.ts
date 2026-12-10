@@ -59,7 +59,7 @@ export const mockGameData: GameData = {
 			'Top#VN2',
 			'Darius',
 			'Darius',
-			['SummonerFlash', 'Flash', 'SummonerTeleport', 'Teleport'],
+			['SummonerFlash', 'Flash', 'SummonerTeleportUpgrade', 'Unleashed Teleport'],
 			[PRECISION, RESOLVE]
 		),
 		player(
