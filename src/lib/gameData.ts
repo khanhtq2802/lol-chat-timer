@@ -89,8 +89,6 @@ export interface OverlaySpell {
 	kind: SpellKind;
 	// basic abilities: cooldown with one more skill point (Triple Tonic)
 	cooldownWithSkillPoint?: number;
-	// Teleport upgraded to Unleashed Teleport: the champion level, the cooldown depends on it and on the lane
-	unleashedLevel?: number;
 }
 
 export type SpellKind = 'summoner' | 'basic' | 'ultimate';
@@ -215,24 +213,6 @@ function toBasicAbilities(alias: string, level: number, constants: GameConstants
 		});
 }
 
-const TELEPORT = 'SummonerTeleport';
-// Unleashed Teleport cooldown at level 1 and at level 18 (patch 26.19): shorter for the top laner
-const UNLEASHED_TELEPORT_COOLDOWN = { top: [300, 210], other: [330, 240] };
-
-export function unleashedTeleportCooldown(level: number, position: Position | null) {
-	const [first, last] = UNLEASHED_TELEPORT_COOLDOWN[position === 'TOP' ? 'top' : 'other'];
-	const t = (Math.min(Math.max(level, 1), 18) - 1) / 17;
-	return Math.round(first + (last - first) * t);
-}
-
-// the Unleashed Teleport cooldown, once the lane is known
-function withTeleportCooldown(enemy: EnemyChampion): EnemyChampion {
-	const tp = enemy.spells.find((s) => s.key === TELEPORT && s.unleashedLevel !== undefined);
-	if (!tp?.unleashedLevel) return enemy;
-	const cooldown = unleashedTeleportCooldown(tp.unleashedLevel, enemy.position);
-	return { ...enemy, spells: enemy.spells.map((s) => (s === tp ? { ...s, cooldown } : s)) };
-}
-
 function toEnemy(
 	alias: string,
 	fallbackName: string,
@@ -301,7 +281,7 @@ function assignPositions(enemies: { enemy: EnemyChampion; reported?: string }[])
 
 	const order = (e: EnemyChampion) =>
 		e.position ? POSITIONS.indexOf(e.position) : POSITIONS.length;
-	return assigned.sort((a, b) => order(a) - order(b)).map(withTeleportCooldown);
+	return assigned.sort((a, b) => order(a) - order(b));
 }
 
 // "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName" -> "SummonerFlash"
@@ -336,15 +316,10 @@ function liveEnemy(player: LivePlayer, constants: GameConstants): EnemyChampion 
 			) ?? alias;
 	}
 
-	const liveSpells = [
-		player.summonerSpells?.summonerSpellOne,
-		player.summonerSpells?.summonerSpellTwo
+	const summonerSpellIds = [
+		liveSummonerSpellId(player.summonerSpells?.summonerSpellOne, constants),
+		liveSummonerSpellId(player.summonerSpells?.summonerSpellTwo, constants)
 	];
-	const summonerSpellIds = liveSpells.map((spell) => liveSummonerSpellId(spell, constants));
-	// "GeneratedTip_SummonerSpell_SummonerTeleportUpgrade_DisplayName" once Teleport is Unleashed
-	const unleashed = liveSpells.some((spell) =>
-		/SummonerTeleportUpgrade/i.test(spell?.rawDisplayName ?? '')
-	);
 	const { keystone, primaryRuneTree, secondaryRuneTree } = player.runes ?? {};
 	const enemy = toEnemy(
 		alias,
@@ -381,9 +356,6 @@ function liveEnemy(player: LivePlayer, constants: GameConstants): EnemyChampion 
 
 	return {
 		...enemy,
-		spells: enemy.spells.map((s) =>
-			unleashed && s.key === TELEPORT ? { ...s, unleashedLevel: player.level } : s
-		),
 		boots: boots ?? null,
 		basicHaste: itemHaste(constants.basicHasteItems),
 		ultimateHaste: itemHaste(constants.ultimateHasteItems)
@@ -406,11 +378,20 @@ function liveEnemies(data: GameData, constants: GameConstants, selfTest: boolean
 		data.allPlayers
 			.filter((p) => p.team !== myTeam)
 			.map((p) => ({ enemy: liveEnemy(p, constants), reported: p.position }))
-	);
+	).map((e) => withQuestTeleport(e, e.position, constants));
 	// self-test build (`npm run dist:selftest`): your own champion as a 6th row, to try the timers
 	if (selfTest && me) {
 		const self = liveEnemy(me, constants);
-		enemies.push(withTeleportCooldown({ ...self, id: `self:${self.id}`, position: null }));
+		// your quest Teleport when you play top; the modes without lanes report no lane ("" or, in
+		// the Practice Tool, "NONE"), then it shows too, to try it
+		const myLane = POSITIONS.find((p) => p === me.position?.toUpperCase());
+		enemies.push(
+			withQuestTeleport(
+				{ ...self, id: `self:${self.id}`, position: null },
+				myLane ?? 'TOP',
+				constants
+			)
+		);
 	}
 	return enemies;
 }
@@ -460,6 +441,32 @@ export function getEnemies(
 }
 
 const FLASH = 'SummonerFlash';
+const TELEPORT = 'SummonerTeleport';
+// the top lane quest gives a top laner without Teleport one more Teleport, with its own cooldown
+export const QUEST_TELEPORT = 'SummonerTeleportQuest';
+const QUEST_TELEPORT_COOLDOWN = 390;
+
+// In game, an enemy top laner without Teleport gets the quest Teleport as a 3rd summoner spell (no
+// spell key: the keys are for the first two). The game doesn't tell when the quest is done: the
+// timer is there from the start, to use once it is.
+function withQuestTeleport(
+	enemy: EnemyChampion,
+	position: string | null | undefined,
+	constants: GameConstants
+): EnemyChampion {
+	if (position?.toUpperCase() !== 'TOP') return enemy;
+	if (enemy.spells.some((s) => s.key === TELEPORT)) return enemy;
+	const teleport = toSummonerSpell(TELEPORT, constants);
+	if (!teleport) return enemy;
+	const quest: OverlaySpell = {
+		...teleport,
+		key: QUEST_TELEPORT,
+		title: `${teleport.title} (top quest)`,
+		cooldown: QUEST_TELEPORT_COOLDOWN
+	};
+	// after R, so Q W E R stay in line with the other rows
+	return { ...enemy, spells: [...enemy.spells, quest] };
+}
 
 // 0 when the player has Flash on the first summoner spell, 1 on the second or without Flash
 function myFlashSlot(data: MatchData, constants: GameConstants): 0 | 1 {

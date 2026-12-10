@@ -496,69 +496,72 @@ ${source}`;
 				Waiting for a match...
 			</div>
 		{:else}
-			{#each rows as { enemy, boots, bootsTitle, runes, spells }, rowIndex (enemy.id)}
-				<div class="flex gap-1">
-					<img class="icon-cell rounded" alt={enemy.name} title={enemy.name} src={enemy.icon} />
-					<!-- shown only to switch them by hand, the spell tooltips tell the haste counted in -->
-					{#if $manualModifiersAtom}
-						<div class="modifiers">
-							<button
-								class="modifier"
-								class:on={boots}
-								class:auto={!!enemy.boots}
-								title={bootsTitle + ($manualModifiersAtom && !enemy.boots ? CLICK_HINT : '')}
-								on:click={() => toggleBoots(enemy)}
-							>
-								<img src="/icons/ionian-boots.png" alt="Ionian Boots of Lucidity" />
-							</button>
-							{#each runes as { rune, on, guessed, title } (rune.id)}
+			<!-- no gap between the rows, nor between the portrait and the spells -->
+			<div class="flex flex-col">
+				{#each rows as { enemy, boots, bootsTitle, runes, spells }, rowIndex (enemy.id)}
+					<div class="flex">
+						<img class="icon-cell rounded" alt={enemy.name} title={enemy.name} src={enemy.icon} />
+						<!-- shown only to switch them by hand, the spell tooltips tell the haste counted in -->
+						{#if $manualModifiersAtom}
+							<div class="modifiers">
 								<button
 									class="modifier"
-									class:on
-									class:guessed
-									title={title + ($manualModifiersAtom ? CLICK_HINT : '')}
-									on:click={() => toggleRune(enemy, rune.id, on)}
+									class:on={boots}
+									class:auto={!!enemy.boots}
+									title={bootsTitle + ($manualModifiersAtom && !enemy.boots ? CLICK_HINT : '')}
+									on:click={() => toggleBoots(enemy)}
 								>
-									<img src={rune.icon} alt={rune.name} />
+									<img src="/icons/ionian-boots.png" alt="Ionian Boots of Lucidity" />
 								</button>
+								{#each runes as { rune, on, guessed, title } (rune.id)}
+									<button
+										class="modifier"
+										class:on
+										class:guessed
+										title={title + ($manualModifiersAtom ? CLICK_HINT : '')}
+										on:click={() => toggleRune(enemy, rune.id, on)}
+									>
+										<img src={rune.icon} alt={rune.name} />
+									</button>
+								{/each}
+							</div>
+						{/if}
+						<div class="spells">
+							{#each spells as { spell, cooldown, hasteTitle } (spell.key)}
+								{@const timer = timers[`${enemy.id}:${spell.key}`]}
+								<!-- svelte-ignore a11y-no-static-element-interactions -->
+								<div
+									class="skill"
+									class:summoner={spell.kind === 'summoner'}
+									class:active={!!timer}
+									title={`${spell.title} (${formatCooldown(cooldown)}s${hasteTitle})${spellKeyHint(
+										$spellKeysAtom,
+										rowIndex,
+										spell,
+										spells
+									)}`}
+									style={timer
+										? `--time-left:${
+												Math.round(((timer.endAt - now) / timer.cooldown) * 10000) / 100
+										  }%`
+										: ''}
+									on:mousedown={(e) => onSpellMouseDown(e, enemy, spell, cooldown)}
+								>
+									<img class="absolute w-full h-full" alt={spell.title} src={spell.icon} />
+									{#if spell.kind !== 'summoner'}
+										<div class="skill-key">{spell.key}</div>
+									{/if}
+									{#if timer}
+										<div class="absolute flex w-full h-full z-20">
+											<div class="countdown-text m-auto">{formatCountdown(timer.endAt - now)}</div>
+										</div>
+									{/if}
+								</div>
 							{/each}
 						</div>
-					{/if}
-					<div class="spells">
-						{#each spells as { spell, cooldown, hasteTitle } (spell.key)}
-							{@const timer = timers[`${enemy.id}:${spell.key}`]}
-							<!-- svelte-ignore a11y-no-static-element-interactions -->
-							<div
-								class="skill"
-								class:summoner={spell.kind === 'summoner'}
-								class:active={!!timer}
-								title={`${spell.title} (${formatCooldown(cooldown)}s${hasteTitle})${spellKeyHint(
-									$spellKeysAtom,
-									rowIndex,
-									spell,
-									spells
-								)}`}
-								style={timer
-									? `--time-left:${
-											Math.round(((timer.endAt - now) / timer.cooldown) * 10000) / 100
-									  }%`
-									: ''}
-								on:mousedown={(e) => onSpellMouseDown(e, enemy, spell, cooldown)}
-							>
-								<img class="absolute w-full h-full" alt={spell.title} src={spell.icon} />
-								{#if spell.kind !== 'summoner'}
-									<div class="skill-key">{spell.key}</div>
-								{/if}
-								{#if timer}
-									<div class="absolute flex w-full h-full z-20">
-										<div class="countdown-text m-auto">{formatCountdown(timer.endAt - now)}</div>
-									</div>
-								{/if}
-							</div>
-						{/each}
 					</div>
-				</div>
-			{/each}
+				{/each}
+			</div>
 		{/if}
 	</div>
 </div>
@@ -584,8 +587,11 @@ ${source}`;
 		overflow: hidden;
 	}
 
-	// height of an enemy row: the portrait and Q W E R, or the two summoner spells stacked
-	$row: 40px;
+	// size of the portrait and of each spell, the row height: the ability squares of the in-game HUD
+	// at its smallest scale
+	$row: 36px;
+	// boots and runes: 2 per column, as high as the row
+	$modifier: ($row - 2px) * 0.5;
 
 	.icon-cell {
 		width: $row;
@@ -593,33 +599,20 @@ ${source}`;
 		flex: none;
 	}
 
-	// the two summoner spells stacked in one column, then Q W E R at full height, side by side
+	// the first summoner spell, the second one, then Q W E R, side by side
 	.spells {
-		display: grid;
-		grid-template-rows: repeat(2, $row * 0.5);
-		grid-auto-flow: column;
-		grid-auto-columns: max-content;
+		display: flex;
 		flex: none;
 	}
 
 	.skill {
 		position: relative;
 		width: $row;
-		grid-row: span 2;
+		height: $row;
 		border: 1px solid #36393e;
 		border-radius: 5%;
 		overflow: hidden;
 		cursor: pointer;
-	}
-	.skill.summoner {
-		width: $row * 0.5;
-		grid-row: span 1;
-		border-radius: 3px;
-	}
-	// "4:50" fits over the small icon
-	.skill.summoner .countdown-text {
-		font-size: 0.5rem;
-		letter-spacing: -0.03em;
 	}
 
 	.skill.active::before {
@@ -651,17 +644,17 @@ ${source}`;
 	// boots and up to 5 runes, filled top to bottom
 	.modifiers {
 		display: grid;
-		grid-template-rows: repeat(2, 19px);
+		grid-template-rows: repeat(2, $modifier);
 		grid-auto-flow: column;
-		grid-auto-columns: 19px;
+		grid-auto-columns: $modifier;
 		gap: 2px;
-		width: calc(var(--modifier-columns) * 21px - 2px);
+		width: calc(var(--modifier-columns) * #{$modifier + 2px} - 2px);
 		flex: none;
 	}
 
 	.modifier {
-		width: 19px;
-		height: 19px;
+		width: $modifier;
+		height: $modifier;
 		padding: 0;
 		border: 1px solid transparent;
 		border-radius: 3px;

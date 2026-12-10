@@ -59,7 +59,8 @@ export const mockGameData: GameData = {
 			'Top#VN2',
 			'Darius',
 			'Darius',
-			['SummonerFlash', 'Flash', 'SummonerTeleportUpgrade', 'Unleashed Teleport'],
+			// no Teleport: the top lane quest one shows as a 3rd summoner spell
+			['SummonerFlash', 'Flash', 'SummonerDot', 'Ignite'],
 			[PRECISION, RESOLVE]
 		),
 		player(

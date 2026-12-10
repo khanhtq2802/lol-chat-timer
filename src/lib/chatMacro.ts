@@ -43,6 +43,7 @@ export const spellKeysAtom = persistentAtom<MacroKey[][]>(
 const SHORT_NAMES: { [spellKey: string]: string } = {
 	SummonerFlash: 'F',
 	SummonerTeleport: 'TP',
+	SummonerTeleportQuest: 'TP',
 	SummonerDot: 'Ign',
 	SummonerHeal: 'Heal',
 	SummonerExhaust: 'Exh',
