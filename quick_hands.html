@@ -139,7 +139,11 @@ body.arena #arena{display:block}
         <button id="addKeyBtn" class="small">+ Add key / combo</button>
         <span id="addKeyHint" class="muted"></span>
       </div>
-      <p class="muted" style="margin:0">Combos: hold the first key(s) (Ctrl, Alt, Shift, ` …), then press the last key, click a mouse button or scroll (e.g. Ctrl + Left click, ` + Scroll up), then release everything. The last key pressed is the trigger; holding the others early is allowed. Some browser shortcuts (Ctrl+W/T/N) can't be blocked by a web page.</p>
+      <div class="row">
+        <button id="lockBtn" class="small">🔒 Lock browser shortcuts (full screen)</button>
+        <span id="lockHint" class="muted"></span>
+      </div>
+      <p class="muted" style="margin:0">Combos: hold the first key(s) (Ctrl, Alt, Shift, ` …), then press the last key, click a mouse button or scroll (e.g. Ctrl + Left click, ` + Scroll up), then release everything. The last key pressed is the trigger; holding the others early is allowed. Browser shortcuts such as <b>Ctrl+W / Ctrl+T / Ctrl+N / Ctrl+Tab</b> only reach the page while <b>🔒 Lock</b> is on (full screen, Chrome/Edge). Turn it on <i>before</i> adding or practising them; tests turn it on automatically when needed. Hold <b>Esc</b> to leave full screen.</p>
       <div class="row">
         <input type="checkbox" id="cueNote">
         <label for="cueNote">In tests, show the <b>note</b> instead of the input/combo</label>
@@ -396,11 +400,72 @@ body.arena #arena{display:block}
     });
   }
 
+  // ---------- Browser-reserved shortcuts (Ctrl+W, Ctrl+T, Ctrl+N, Ctrl+Tab …) ----------
+  // The browser handles these before the page and preventDefault() can't stop them.
+  // The Keyboard Lock API (Chrome/Edge, full screen only) hands them to the page instead.
+  const KB = navigator.keyboard;
+  const LOCK_OK = !!(KB && KB.lock && document.documentElement.requestFullscreen);
+  let locked = false;
+  const RESERVED_CTRL = ['KeyW','KeyT','KeyN','KeyQ','Tab','PageUp','PageDown','F4'];
+  function isReserved(id){
+    if(!id || !id.startsWith('K:')) return false;
+    const P = chordParts(id), last = P[P.length-1];
+    if(P.includes('Meta') || last === 'Meta' || last === 'F11') return true;
+    if((P.includes('Ctrl') || P.includes('Meta')) && RESERVED_CTRL.includes(last)) return true;
+    return P.includes('Alt') && (last === 'F4' || last === 'Tab');
+  }
+  function updateLockUi(){
+    const b = $('lockBtn'), h = $('lockHint');
+    if(!LOCK_OK){
+      b.disabled = true;
+      h.textContent = 'Not supported in this browser: use Chrome or Edge to practise Ctrl+W/T/N.';
+      return;
+    }
+    b.textContent = locked ? '🔓 Unlock (exit full screen)' : '🔒 Lock browser shortcuts (full screen)';
+    h.innerHTML = locked ? '<b style="color:var(--go)">Locked:</b> Ctrl+W/T/N/Tab… go to this page. Hold Esc to exit.'
+                         : 'Off: Ctrl+W/T/N would close or open tabs.';
+  }
+  function lockKeys(){
+    if(!LOCK_OK) return Promise.resolve(false);
+    if(locked) return Promise.resolve(true);
+    // Both calls are made synchronously so the click's user activation still applies
+    const pLock = KB.lock();
+    const pFs = document.fullscreenElement ? Promise.resolve()
+              : document.documentElement.requestFullscreen({navigationUI:'hide'});
+    return Promise.all([pLock, pFs]).then(()=>{ locked = true; }, err=>{
+      locked = false; try{ KB.unlock(); }catch(_){}
+      $('lockHint').textContent = 'Could not lock the keyboard: ' + (err && err.message || err);
+    }).then(()=>{ if(locked) updateLockUi(); return locked; });
+  }
+  function unlockKeys(){
+    try{ KB && KB.unlock && KB.unlock(); }catch(_){}
+    locked = false;
+    if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+    updateLockUi();
+  }
+  document.addEventListener('fullscreenchange', ()=>{
+    if(!document.fullscreenElement && locked){ try{ KB.unlock(); }catch(_){} locked = false; }
+    updateLockUi();
+  });
+  $('lockBtn').onclick = ()=>{ locked ? unlockKeys() : lockKeys(); };
+  // Locks automatically when a test uses a reserved shortcut. Returns true if it started locking.
+  function autoLock(ids){
+    if(locked || !LOCK_OK || !ids.some(isReserved)) return false;
+    lockKeys(); return true;
+  }
+  // Safety net: if a reserved shortcut slips through (no lock), ask before closing the tab
+  window.addEventListener('beforeunload', e=>{
+    if(busy() || capturingKey || (!locked && inputs.some(x=>isReserved(x.id)))){
+      e.preventDefault(); e.returnValue = '';
+    }
+  });
+
   // Capture a key or combo: record keys in press order, finalize when all are released.
   let cap = null;
   $('addKeyBtn').onclick = ()=>{
     capturingKey = true; cap = {order:[], down:new Set()};
-    $('addKeyHint').textContent = 'Press a key or combo (e.g. Alt+J, `+J), or hold key(s) and click/scroll (e.g. Ctrl+Left click)… (Esc = cancel)';
+    $('addKeyHint').textContent = 'Press a key or combo (e.g. Alt+J, `+J), or hold key(s) and click/scroll (e.g. Ctrl+Left click)… (Esc = cancel)'
+      + (LOCK_OK && !locked ? ' — for Ctrl+W/T/N/Tab, click 🔒 Lock first.' : '');
   };
   function stopCapture(msg){ capturingKey = false; cap = null; $('addKeyHint').textContent = msg || ''; }
   function capDown(e, part){
@@ -562,6 +627,8 @@ body.arena #arena{display:block}
     if(e.code === 'Escape' && S.phase !== 'idle'){ e.preventDefault(); finish(true); return; }
     const typing = !busy() && inUi(e, 'input,select');
     if(busy()) e.preventDefault();
+    // While locked, never let Ctrl+W/T/N… fall through to the browser
+    if(locked && isReserved(chordId([...held], part))) e.preventDefault();
     if(e.repeat){ return; }
     const prior = [...held];
     held.add(part);
@@ -583,7 +650,11 @@ body.arena #arena{display:block}
     if(pending && pending.part === part){ const p = pending; pending = null; dispatchKey(p.id, p.t); }
   }, true);
 
-  window.addEventListener('blur', ()=>{ held.clear(); pending = null; });
+  window.addEventListener('blur', ()=>{
+    held.clear(); pending = null;
+    // e.g. an unlocked Ctrl+W showed the "Leave site?" dialog: key-ups were lost
+    if(capturingKey && cap && cap.order.length) stopCapture('Capture interrupted — click 🔒 Lock, then try again');
+  });
 
   // Prevent Back/Forward mouse buttons from leaving the page during a test
   window.addEventListener('popstate', ()=>{ if(busy()) history.pushState(null,'',location.href); });
@@ -596,6 +667,7 @@ body.arena #arena{display:block}
     if(!sel.length){ alert('Select at least one input.'); return; }
     const n = Math.max(1, Math.min(50, parseInt($('trials').value,10) || 10));
     const q = []; sel.forEach(x=>{ for(let i=0;i<n;i++) q.push(x.id); });
+    autoLock(sel.map(x=>x.id));
     S.queue = shuffle(q); S.idx = 0; results = [];
     history.pushState(null,'',location.href);
     document.body.classList.add('testing');
@@ -712,12 +784,13 @@ body.arena #arena{display:block}
     if(!sel.length){ alert('Select at least one input in section 1.'); return; }
     const n = Math.max(1, Math.min(50, parseInt($('trials2').value,10) || 8));
     const q = []; sel.forEach(x=>{ for(let i=0;i<n;i++) q.push(x.id); });
+    const locking = autoLock(sel.map(x=>x.id)); // full-screen switch resizes the arena
     Object.assign(A, {queue:shuffle(q), idx:0, tgt:null, log:[], marks:[], streak:0, score:0,
       size:$('size2').value, life:Math.max(0, Math.min(60, parseFloat($('life2').value) || 0)) * 1000, shrink:$('shrink2').value === '1', W:innerWidth, H:innerHeight, active:true});
     history.pushState(null,'',location.href);
     document.body.classList.add('testing','arena');
     updateHud();
-    nextTarget(500);
+    nextTarget(locking ? 1200 : 500);
     A.raf = requestAnimationFrame(tick);
   };
   $('arenaStop').onclick = ()=> finishArena();
@@ -947,6 +1020,7 @@ body.arena #arena{display:block}
   try{ $('cueNote').checked = localStorage.getItem('mrt_cue_note') === '1'; }catch(e){}
   $('cueNote').onchange = e=>{ try{ localStorage.setItem('mrt_cue_note', e.target.checked ? '1' : '0'); }catch(_){} };
   renderInputs();
+  updateLockUi();
   $('detectFig').innerHTML = figSVG('');
 })();
 </script>
