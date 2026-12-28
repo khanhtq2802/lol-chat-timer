@@ -1,3 +1,4 @@
+import type { HubItem } from './lib/settings';
 import type { GameConstants, MatchData } from './types';
 
 // See https://kit.svelte.dev/docs/types#app
@@ -25,6 +26,11 @@ declare global {
 			sendChat(text: string): void;
 			// Windows virtual-key code (0 disables the macro), mods: 1 ctrl, 2 shift, 4 alt
 			setMacroKey(vk: number, mods: number): void;
+			// the settings as LOL Hub shows them, and the changes made there
+			showSettings(items: HubItem[]): void;
+			onSetSetting(callback: (id: string, value: unknown) => void): () => void;
+			// opens the settings in LOL Hub, false when the app runs without it
+			openHub(): Promise<boolean>;
 			hide(): void;
 			// size of the overlay content, the window is resized to it
 			setSize(width: number, height: number): void;

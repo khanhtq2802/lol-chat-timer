@@ -13,6 +13,8 @@ The app starts with Windows when it is enabled in the hub and the hub starts wit
 
 Without the hub: extract `LOL-Chat-Timer-<version>-hub.zip` from the [releases](https://github.com/khanhtq2802/lol-chat-timer/releases) to a folder of its own and run `LOL Chat Timer.exe`. It then doesn't start with Windows or update by itself.
 
+Under the hub the app has no tray icon of its own: the status and all settings are in LOL Hub (needs LOL Hub 0.2.0). The gear button of the overlay opens them there.
+
 ## Features
 
 - Shows the enemy team's champions, summoner spells and R automatically, using the game's [Live Client Data API](https://developer.riotgames.com/docs/lol#game-client-api_live-client-data-api)
@@ -37,7 +39,7 @@ Without the hub: extract `LOL-Chat-Timer-<version>-hub.zip` from the [releases](
    Lanes are `top`, `jg`, `mid`, `ad`, `sp`. They come from the game in role-based queues; otherwise the Smite user is `jg` and the others follow the scoreboard order.
    - The key is only caught while the game window is focused and the chat is closed, so you can still type it in chat.
    - Change it in the settings (gear button): click the key button, then press a key or combination. Backspace turns the macro off.
-7. Drag the header to move the overlay (the position is remembered). The gear button opens the settings, the `x` hides the overlay; click the tray icon to show it again.
+7. Drag the header to move the overlay (the position is remembered). The gear button opens the settings, the `x` hides the overlay; `Show overlay` in LOL Hub shows it again (without the hub: click the tray icon).
 
 ## Requirements
 

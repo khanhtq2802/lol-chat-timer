@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
-	import { persistentAtom } from '@nanostores/persistent';
 	import { computed } from 'nanostores';
 	import type { GameConstants, SpellTimer } from '../types';
 	import {
@@ -15,26 +14,26 @@
 		type SpellKind,
 		currentGameTime
 	} from './gameData';
+	import {
+		applySetting,
+		clickStepAtom,
+		cooldownOffsetAtom,
+		hubItemsAtom,
+		manualModifiersAtom
+	} from './settings';
 	import { AUTO_RATE, type RuneGuess } from './runes';
 	import {
+		assignKey,
 		buildChatLines,
 		DEFAULT_SPELL_KEYS,
 		macroKeyAtom,
 		macroKeyFromEvent,
 		OFF_KEY,
 		packChatMessages,
-		sameKey,
 		spellKeysAtom,
 		type MacroKey
 	} from './chatMacro';
 
-	const encoder = { encode: JSON.stringify, decode: JSON.parse };
-	// seconds already passed when the spell is clicked (reaction time)
-	const cooldownOffsetAtom = persistentAtom<number>('cooldownOffsetAtom', 2, encoder);
-	const clickStepAtom = persistentAtom<number>('clickStepAtom', 5, encoder);
-	// off: the boots and rune buttons only show what the app detected, a stray click next to the
-	// spells can't change the cooldowns
-	const manualModifiersAtom = persistentAtom<boolean>('manualModifiersAtom', false, encoder);
 	const LANES = ['top', 'jg', 'mid', 'ad', 'sp'];
 
 	let enemies: readonly EnemyChampion[] = [];
@@ -226,26 +225,14 @@ ${source}`;
 	const stopSpellKeys = spellKeysAtom.subscribe((keys) =>
 		window.overlay?.setSpellKeys(keys.flat().map(({ vk, mods }) => ({ vk, mods })))
 	);
+	// LOL Hub shows and changes the settings
+	const stopHubItems = hubItemsAtom.subscribe((items) => window.overlay?.showSettings([...items]));
+	const stopSetSetting = window.overlay?.onSetSetting(applySetting);
 	// the key button waiting for a key press: 'macro', or `${row}:${slot}` for a spell key
 	let capturing: string | null = null;
 
 	function toggleCapture(target: string) {
 		capturing = capturing === target ? null : target;
-	}
-
-	// a key is used once: the macro key or a spell key set to it turns the other ones with it off
-	function assignKey(target: string, key: MacroKey) {
-		const spellKeys = spellKeysAtom
-			.get()
-			.map((row) => row.map((k) => (sameKey(k, key) ? OFF_KEY : k)));
-		if (target === 'macro') {
-			macroKeyAtom.set(key);
-		} else {
-			const [row, slot] = target.split(':').map(Number);
-			spellKeys[row][slot] = key;
-			if (sameKey(macroKeyAtom.get(), key)) macroKeyAtom.set(OFF_KEY);
-		}
-		spellKeysAtom.set(spellKeys);
 	}
 
 	function onKeyDown(e: KeyboardEvent) {
@@ -272,6 +259,8 @@ ${source}`;
 		stopMacroKey();
 		stopSpellKey?.();
 		stopSpellKeys();
+		stopHubItems();
+		stopSetSetting?.();
 	});
 
 	// starts the timer, or removes it when it runs
@@ -330,7 +319,8 @@ ${source}`;
 		timers = timers;
 	}
 
-	function toggleSetting() {
+	async function toggleSetting() {
+		if (!isSetting && (await window.overlay?.openHub())) return;
 		isSetting = !isSetting;
 		capturing = null;
 		window.overlay?.setFocusable(isSetting);
@@ -383,7 +373,7 @@ ${source}`;
 			</button>
 			<button
 				class="icon window-control window-control-close"
-				title="Hide (reopen from the tray icon)"
+				title="Hide (show it again from LOL Hub or the tray icon)"
 				on:click={() => window.overlay?.hide()}
 			>
 				<svg viewBox="0 0 30 30">

@@ -39,6 +39,22 @@ export const spellKeysAtom = persistentAtom<MacroKey[][]>(
 	encoder
 );
 
+// a key is used once: the macro key or a spell key set to it turns the other ones with it off
+// target: 'macro', or `${row}:${slot}` for a spell key
+export function assignKey(target: string, key: MacroKey) {
+	const spellKeys = spellKeysAtom
+		.get()
+		.map((row) => row.map((k) => (sameKey(k, key) ? OFF_KEY : k)));
+	if (target === 'macro') {
+		macroKeyAtom.set(key);
+	} else {
+		const [row, slot] = target.split(':').map(Number);
+		spellKeys[row][slot] = key;
+		if (sameKey(macroKeyAtom.get(), key)) macroKeyAtom.set(OFF_KEY);
+	}
+	spellKeysAtom.set(spellKeys);
+}
+
 // short names teammates know, by Data Dragon spell id
 const SHORT_NAMES: { [spellKey: string]: string } = {
 	SummonerFlash: 'F',

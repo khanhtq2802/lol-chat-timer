@@ -30,6 +30,18 @@ contextBridge.exposeInMainWorld('overlay', {
 	setMacroKey(vk, mods) {
 		ipcRenderer.send('overlay:set-macro-key', vk, mods);
 	},
+	// the settings as the hub shows them, and the changes made there
+	showSettings(items) {
+		ipcRenderer.send('overlay:settings', items);
+	},
+	onSetSetting(callback) {
+		const listener = (_event, id, value) => callback(id, value);
+		ipcRenderer.on('overlay:set-setting', listener);
+		return () => ipcRenderer.removeListener('overlay:set-setting', listener);
+	},
+	openHub() {
+		return ipcRenderer.invoke('overlay:open-hub');
+	},
 	hide() {
 		ipcRenderer.send('overlay:hide');
 	},

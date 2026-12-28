@@ -4,6 +4,7 @@ const https = require('node:https');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { loadGameConstants } = require('./gameConstants.cjs');
+const { connectHub } = require('./hubLink.cjs');
 const { fetchLoadingData } = require('./leagueClient.cjs');
 const { startInputHelper } = require('./inputHelper.cjs');
 
@@ -38,6 +39,10 @@ protocol.registerSchemesAsPrivileged([
 let win = null;
 /** @type {Tray | null} */
 let tray = null;
+/** @type {ReturnType<typeof connectHub> | null} */
+let hub = null;
+// the settings are kept by the overlay, it sends them here to be shown in the hub
+let settingItems = [];
 let inGame = false;
 let gameConstants = null;
 /** @type {ReturnType<typeof startInputHelper> | null} */
@@ -169,7 +174,7 @@ async function refreshGameConstants() {
 	if (!data) return;
 	gameConstants = data;
 	if (win && !win.isDestroyed()) win.webContents.send('game-constants', data);
-	updateTrayMenu();
+	update();
 }
 
 async function poll() {
@@ -191,7 +196,7 @@ async function poll() {
 	}
 	if (nowInGame !== inGame) {
 		inGame = nowInGame;
-		updateTrayMenu();
+		update();
 	}
 
 	setTimeout(poll, POLL_INTERVAL);
@@ -270,11 +275,39 @@ function toggleOverlay() {
 	} else {
 		win.showInactive();
 	}
-	updateTrayMenu();
+	update();
 }
 
 // LOL Hub closes the app by starting it once more with this argument
 const QUIT_ARG = '--hub-quit';
+
+/** Shows the current state, in the hub or else in the tray menu */
+function update() {
+	hub?.show({
+		status: inGame ? 'In game' : 'Waiting for a match',
+		items: [
+			{
+				type: 'action',
+				id: 'toggleOverlay',
+				label: win?.isVisible() ? 'Hide overlay' : 'Show overlay'
+			},
+			...settingItems,
+			{ type: 'text', label: `Patch data: ${gameConstants?.version ?? 'built-in'}` }
+		]
+	});
+	updateTrayMenu();
+}
+
+function showTray(visible) {
+	if (visible && !tray) {
+		tray = new Tray(TRAY_ICON);
+		tray.on('click', toggleOverlay);
+		updateTrayMenu();
+	} else if (!visible && tray) {
+		tray.destroy();
+		tray = null;
+	}
+}
 
 function updateTrayMenu() {
 	if (!tray) return;
@@ -315,13 +348,28 @@ if (!app.requestSingleInstanceLock() || process.argv.includes(QUIT_ARG)) {
 
 		createWindow();
 
-		tray = new Tray(TRAY_ICON);
-		tray.on('click', toggleOverlay);
-		updateTrayMenu();
+		hub = connectHub({
+			onSet: (id, value) => {
+				if (id === 'toggleOverlay') toggleOverlay();
+				else win?.webContents.send('overlay:set-setting', id, value);
+			},
+			onChange: (connected) => showTray(!connected)
+		});
+		update();
+		ipcMain.on('overlay:settings', (_event, items) => {
+			if (Array.isArray(items)) settingItems = items;
+			update();
+		});
+		// the settings button: false when the overlay has to show the settings itself
+		ipcMain.handle('overlay:open-hub', () => {
+			if (!hub?.connected()) return false;
+			hub.open();
+			return true;
+		});
 
 		ipcMain.on('overlay:hide', () => {
 			win?.hide();
-			updateTrayMenu();
+			update();
 		});
 		// chat macro: the overlay builds the message from its timers
 		inputHelper = startInputHelper(
