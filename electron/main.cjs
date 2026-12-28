@@ -1,5 +1,4 @@
 const { app, BrowserWindow, Menu, Tray, ipcMain, net, protocol, screen } = require('electron');
-const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const https = require('node:https');
 const path = require('node:path');
@@ -274,44 +273,8 @@ function toggleOverlay() {
 	updateTrayMenu();
 }
 
-// Start with Windows, only for the packaged app (a dev run would register the bare electron.exe)
-const startupMarker = () => path.join(app.getPath('userData'), 'startup-initialized');
-// the exe is the stock electron.exe, so name the startup entry explicitly (else "electron.app.Electron")
-// the self-test build has its own entry, else it would take over the one of the normal app
-const LOGIN_ITEM = {
-	path: process.execPath,
-	name: SELF_TEST ? 'LOL Chat Timer Selftest' : 'LOL Chat Timer'
-};
-
-// Reads the startup entry from the registry: app.getLoginItemSettings() never finds it, it looks up
-// the default entry name and fails to match an exe path with spaces ("LOL Chat Timer.exe").
-const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
-function opensAtLogin() {
-	try {
-		const entry = execFileSync('reg', ['query', RUN_KEY, '/v', LOGIN_ITEM.name], {
-			encoding: 'utf8',
-			windowsHide: true,
-			stdio: ['ignore', 'pipe', 'ignore']
-		});
-		return entry.toLowerCase().includes(process.execPath.toLowerCase());
-	} catch {
-		// no entry
-		return false;
-	}
-}
-
-function setOpenAtLogin(openAtLogin) {
-	app.setLoginItemSettings({ ...LOGIN_ITEM, openAtLogin });
-	updateTrayMenu();
-}
-
-// turned on the first time the app runs, the tray menu turns it off
-function initOpenAtLogin() {
-	// the self-test build only starts by hand
-	if (!app.isPackaged || SELF_TEST || fs.existsSync(startupMarker())) return;
-	setOpenAtLogin(true);
-	fs.writeFileSync(startupMarker(), '');
-}
+// LOL Hub closes the app by starting it once more with this argument
+const QUIT_ARG = '--hub-quit';
 
 function updateTrayMenu() {
 	if (!tray) return;
@@ -325,21 +288,18 @@ function updateTrayMenu() {
 			},
 			{ type: 'separator' },
 			{ label: win?.isVisible() ? 'Hide overlay' : 'Show overlay', click: toggleOverlay },
-			{
-				label: 'Start with Windows',
-				type: 'checkbox',
-				enabled: app.isPackaged && !SELF_TEST,
-				checked: !SELF_TEST && opensAtLogin(),
-				click: (item) => setOpenAtLogin(item.checked)
-			},
 			{ label: 'Quit', click: () => app.quit() }
 		])
 	);
 }
 
-if (!app.requestSingleInstanceLock()) {
+// with the argument the first instance quits, or this one when no other is running
+if (!app.requestSingleInstanceLock() || process.argv.includes(QUIT_ARG)) {
 	app.quit();
 } else {
+	app.on('second-instance', (_event, argv) => {
+		if (argv.includes(QUIT_ARG)) app.quit();
+	});
 	app.whenReady().then(() => {
 		protocol.handle('app', (request) => {
 			const { pathname } = new URL(request.url);
@@ -357,7 +317,6 @@ if (!app.requestSingleInstanceLock()) {
 
 		tray = new Tray(TRAY_ICON);
 		tray.on('click', toggleOverlay);
-		initOpenAtLogin();
 		updateTrayMenu();
 
 		ipcMain.on('overlay:hide', () => {

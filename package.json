@@ -1,6 +1,6 @@
 {
 	"name": "lol-chat-timer",
-	"version": "26.24.1",
+	"version": "26.24.2",
 	"private": true,
 	"type": "module",
 	"scripts": {
@@ -68,11 +68,15 @@
 		"win": {
 			"icon": "static/desktop-icon.ico",
 			"signAndEditExecutable": false,
-			"artifactName": "LOL-Chat-Timer-${version}-portable.${ext}",
+			"artifactName": "LOL-Chat-Timer-${version}-hub.${ext}",
 			"target": [
 				"dir"
 			]
 		},
+		"extraFiles": [
+			"hub-app.json",
+			"hub-icon.svg"
+		],
 		"asar": false
 	}
 }

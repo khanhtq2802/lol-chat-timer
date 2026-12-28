@@ -4,13 +4,14 @@ Desktop overlay (Electron) to track opponent summoner spell and ability (Q, W, E
 
 ## Install
 
-Windows 10/11, nothing else to install.
+LOL Chat Timer is installed, updated and started by [LOL Hub](https://github.com/khanhtq2802/lol-hub):
 
-1. Download `LOL-Chat-Timer-<version>-portable.zip` from the [releases](https://github.com/khanhtq2802/lol-chat-timer/releases). The version follows the League of Legends patch.
-2. Extract it to a folder of its own (right click, "Extract All...").
-3. Run `LOL Chat Timer.exe`. It sits in the system tray, starts with Windows from then on, and downloads the data of new patches by itself.
+1. Install LOL Hub.
+2. Click `Install` next to LOL Chat Timer. If an older version is on the computer, the hub offers to replace it, your settings are kept.
 
-To uninstall, untick "Start with Windows" in the tray menu, quit, and delete the folder.
+The app starts with Windows when it is enabled in the hub and the hub starts with Windows.
+
+Without the hub: extract `LOL-Chat-Timer-<version>-hub.zip` from the [releases](https://github.com/khanhtq2802/lol-chat-timer/releases) to a folder of its own and run `LOL Chat Timer.exe`. It then doesn't start with Windows or update by itself.
 
 ## Features
 
@@ -22,7 +23,7 @@ To uninstall, untick "Start with Windows" in the tray menu, quit, and delete the
 
 ## How to use
 
-1. Run the app (see below). It sits in the system tray until a match starts. The packaged app starts with Windows (untick "Start with Windows" in the tray menu to stop it).
+1. Run the app (see below). It sits in the system tray until a match starts.
 2. Set the game to **Borderless** or **Windowed** display mode. The overlay can't draw over exclusive Fullscreen.
 3. When an enemy uses a spell, left click its icon on the overlay to start the timer. Each row shows the enemy portrait, the two summoner spells side by side, then Q, W, E and R, each the size of an ability square of the in-game HUD at its smallest scale. The enemy Flash is always on the right. An enemy top laner without Teleport gets one more Teleport after R, the one the top lane quest gives (390 s cooldown): the game doesn't tell when the quest is done, so it is there from the start, click it once they use it.
 4. The boots and haste runes the app counts in are in the tooltips of the spells. To see and change them by hand, turn on "Toggle Boots & Runes By Click" in the settings: small icons then show up next to each enemy portrait (gold border: detected or guessed), click one to switch it. "Self Test: Show My Champion" adds your own champion as one more row, to compare the timers with your real cooldowns.
@@ -63,12 +64,14 @@ npm run electron:dev
 # package the app into dist/win-unpacked ("LOL Chat Timer.exe")
 npm run dist
 
-# build the release zip (dist/LOL-Chat-Timer-<version>-portable.zip)
+# build the release zip (dist/LOL-Chat-Timer-<version>-hub.zip)
 npm run release
 
 # refresh the built-in patch data snapshot (src/data/gameConstants.json)
 npm run update-data
 ```
+
+To publish: raise the version in `package.json`, run `npm run release`, and make a GitHub release tagged `v<version>` with `LOL-Chat-Timer-<version>-hub.zip`. The hub only finds releases with that file.
 
 The packaged `LOL Chat Timer.exe` is the unmodified, unsigned Electron binary (no custom exe icon, no asar) so Windows Smart App Control, which blocks unknown unsigned executables, still recognizes it.
 

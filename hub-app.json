@@ -1,0 +1,9 @@
+{
+	"schema": 1,
+	"id": "lol-chat-timer",
+	"name": "LOL Chat Timer",
+	"description": "Overlay that tracks enemy summoner spell and ability cooldowns, and sends them to the team chat",
+	"repo": "khanhtq2802/lol-chat-timer",
+	"exe": "LOL Chat Timer.exe",
+	"icon": "hub-icon.svg"
+}
